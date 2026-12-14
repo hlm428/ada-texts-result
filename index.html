@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ada Texts — Your split, sorted.</title>
+<style>
+:root{--accent:#E8622A;--ink:#2B1A12;--muted:#8A6F5F}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#FDF6EE;color:var(--ink)}
+.wrap{max-width:390px;margin:0 auto;padding:28px 20px 32px}
+header{display:flex;gap:14px;align-items:center;margin-bottom:26px}.mark{width:52px;height:52px;border-radius:16px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:26px;font-weight:800}
+.eyebrow{margin:0;color:var(--accent);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px}h1{margin:2px 0 0;font-size:26px}.dot{margin-left:auto;width:11px;height:11px;border-radius:50%;background:#3FA46A}
+.card{background:#fff;border-radius:24px;padding:24px;box-shadow:0 10px 30px rgba(90,45,10,.08);margin-bottom:26px}
+.label{color:var(--muted);font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:12px}.total{font-size:56px;font-weight:800;margin:8px 0;letter-spacing:-.03em}.meta{color:var(--muted)}
+section h2{font-size:19px;margin:0 0 12px}.count{color:var(--muted);font-size:14px;font-weight:400}
+.row{display:flex;justify-content:space-between;align-items:center;background:#fff;border-radius:16px;padding:15px 16px;margin-bottom:10px;box-shadow:0 4px 16px rgba(90,45,10,.05)}
+.avatar{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#FBE3D3;color:var(--accent);font-weight:800;margin-right:8px}
+.amount{font-weight:800}.sub{color:var(--muted);font-size:13px}footer{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:28px}
+.notice{background:#FFF1E6;border:1px solid #F5C9A8;border-radius:16px;padding:16px;margin-bottom:18px}button{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer}
+.spinner{width:22px;height:22px;border:3px solid #F5C9A8;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+</style>
+</head>
+<body>
+<main class="wrap" id="app"></main>
+<script>
+const BASE_URL = "";
+const DEMO_DATA={total:216,perPerson:72,people:["Alice","Bob","Charlie"],settlements:[{from:"Bob",to:"Charlie",amount:24},{from:"Bob",to:"Alice",amount:18}],expenses:[{person:"Alice",label:"Dinner",amount:90},{person:"Bob",label:"Taxi",amount:30},{person:"Charlie",label:"Hotel",amount:96}]};
+const money=v=>"$"+Number(v||0).toFixed(2);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const taskId=new URLSearchParams(location.search).get("task");
+function normalize(p){if(!p||(Array.isArray(p)&&!p.length))return null;const r=Array.isArray(p)?p[0]:p;return{total:Number(r.total??0),perPerson:Number(r.perPerson??r.equalShare??0),people:r.people||[],settlements:r.settlements||[],expenses:r.expenses||[]}}
+function render(result,status,error){
+  let notice="";
+  if(status==="loading")notice='<div class="notice"><div class="spinner"></div><strong>Finding your split</strong><p>Ada is pulling the latest numbers.</p></div>';
+  if(status==="error")notice='<div class="notice" role="alert"><strong>Showing the demo split</strong><p>'+esc(error)+'</p><button onclick="load()">Retry</button></div>';
+  const body=!result?'<div class="card"><h2>No split found</h2><p>There are no results for this task yet.</p><button onclick="load()">Try again</button></div>':
+  '<div class="card"><div class="label">✦ Total bill</div><div class="total">'+money(result.total)+'</div><div class="meta">Split between '+result.people.length+' · '+money(result.perPerson)+' each</div></div>'+
+  '<section><h2>Settle up <span class="count">'+result.settlements.length+' payments</span></h2>'+result.settlements.map(s=>'<div class="row"><span><span class="avatar">'+esc((s.from||"?")[0])+'</span><strong>'+esc(s.from)+'</strong> → <strong>'+esc(s.to)+'</strong></span><span class="amount">'+money(s.amount)+'</span></div>').join("")+'</section>'+
+  '<section style="margin-top:26px"><h2>Expenses <span class="count">'+result.expenses.length+' items</span></h2>'+result.expenses.map(e=>'<div class="row"><span><strong>'+esc(e.label)+'</strong><br><span class="sub">Paid by '+esc(e.person)+'</span></span><span class="amount">'+money(e.amount)+'</span></div>').join("")+'</section>';
+  document.getElementById("app").innerHTML='<header><div class="mark">A</div><div><p class="eyebrow">Ada Texts</p><h1>Your split, sorted.</h1></div><span class="dot"></span></header>'+notice+body+'<footer><span>Task '+esc(taskId||"demo")+'</span><span>Made with ♥ by Ada</span></footer>';
+}
+async function load(){
+  if(!taskId){render(DEMO_DATA,"demo");return}
+  render(DEMO_DATA,"loading");
+  try{const r=await fetch(BASE_URL+"/results/"+encodeURIComponent(taskId)+".json");if(!r.ok)throw new Error("Request failed ("+r.status+")");const n=normalize(await r.json());render(n,n?"ready":"empty")}catch(e){render(DEMO_DATA,"error",e.message||"We could not load that split.")}
+}
+load();
+</script>
+</body>
+</html>
