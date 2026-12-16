@@ -17,8 +17,12 @@ section h2{font-size:19px;margin:0 0 12px}.count{color:var(--muted);font-size:14
 .avatar{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#FBE3D3;color:var(--accent);font-weight:800;margin-right:8px}
 .amount{font-weight:800}.sub{color:var(--muted);font-size:13px}footer{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:28px}
 .notice{background:#FFF1E6;border:1px solid #F5C9A8;border-radius:16px;padding:16px;margin-bottom:18px}button{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer}
+textarea{width:100%;border:1px solid #F5C9A8;border-radius:16px;padding:14px;font:inherit;background:#fff;resize:vertical}textarea:focus{outline:2px solid var(--accent)}
+.copybar{margin-top:14px}.hint{color:var(--muted);font-size:14px}.err{color:#B3261E;font-weight:700}
 .spinner{width:22px;height:22px;border:3px solid #F5C9A8;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+@media(prefers-reduced-motion:reduce){textarea{width:100%;border:1px solid #F5C9A8;border-radius:16px;padding:14px;font:inherit;background:#fff;resize:vertical}textarea:focus{outline:2px solid var(--accent)}
+.copybar{margin-top:14px}.hint{color:var(--muted);font-size:14px}.err{color:#B3261E;font-weight:700}
+.spinner{animation:none}}
 </style>
 </head>
 <body>
@@ -30,15 +34,72 @@ const money=v=>"$"+Number(v||0).toFixed(2);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const taskId=new URLSearchParams(location.search).get("task");
 function normalize(p){if(!p||(Array.isArray(p)&&!p.length))return null;const r=Array.isArray(p)?p[0]:p;return{total:Number(r.total??0),perPerson:Number(r.perPerson??r.equalShare??0),people:r.people||[],settlements:r.settlements||[],expenses:r.expenses||[]}}
+let currentResult=null,billText="",billError="";
+function settlementText(r){
+  const lines=["Ada Texts split: "+money(r.total)+" total, "+money(r.perPerson)+" each ("+r.people.length+" people)."];
+  if(r.settlements.length)r.settlements.forEach(s=>lines.push(s.from+" pays "+s.to+" "+money(s.amount)+"."));
+  else lines.push("Everyone is already even.");
+  return lines.join("\n");
+}
+async function copySettlement(){
+  if(!currentResult)return;
+  const text=settlementText(currentResult),btn=document.getElementById("copyBtn");
+  try{await navigator.clipboard.writeText(text)}
+  catch(e){const t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
+  if(btn)btn.textContent="Copied — paste it in your group chat";
+}
+function parseBill(text){
+  const paid=new Map();
+  for(const raw of String(text||"").split(/\n+/)){
+    const line=raw.trim();if(!line)continue;
+    const m=line.match(/^(.+?)[\s:]+[$£€]?(\d+(?:\.\d{1,2})?)$/);
+    if(!m)throw new Error('Could not read "'+line+'". Use one person per line, like: Alice 90');
+    const name=m[1].trim(),amount=Math.round(parseFloat(m[2])*100);
+    if(!name)throw new Error("Every line needs a name and an amount, like: Alice 90");
+    paid.set(name,(paid.get(name)||0)+amount);
+  }
+  const people=[...paid.keys()];
+  if(people.length<2)throw new Error("Add at least two people, one per line, like: Alice 90");
+  const totalCents=[...paid.values()].reduce((a,b)=>a+b,0);
+  if(totalCents<=0)throw new Error("The total needs to be more than $0.");
+  const share=totalCents/people.length;
+  const debtors=[],creditors=[];
+  people.forEach(name=>{const bal=paid.get(name)-share;if(bal<-0.5)debtors.push({name,amt:-bal});else if(bal>0.5)creditors.push({name,amt:bal})});
+  debtors.sort((a,b)=>b.amt-a.amt);creditors.sort((a,b)=>b.amt-a.amt);
+  const settlements=[];let i=0,j=0;
+  while(i<debtors.length&&j<creditors.length){
+    const amt=Math.min(debtors[i].amt,creditors[j].amt);
+    if(amt>=1)settlements.push({from:debtors[i].name,to:creditors[j].name,amount:Math.round(amt)/100});
+    debtors[i].amt-=amt;creditors[j].amt-=amt;
+    if(debtors[i].amt<1)i++;if(creditors[j].amt<1)j++;
+  }
+  return{total:totalCents/100,perPerson:share/100,people,settlements,expenses:people.map(name=>({person:name,label:name+" paid",amount:paid.get(name)/100}))};
+}
+function splitMyBill(){
+  billText=document.getElementById("billInput").value;
+  try{const r=parseBill(billText);billError="";render(r,"custom")}
+  catch(e){billError=e.message;render(currentResult||DEMO_DATA,"custom-error")}
+}
+function tryYourOwn(){
+  return '<section style="margin-top:26px"><h2>Try your own bill</h2>'+
+  '<p class="hint">One person per line: their name and what they paid. Ada works out who pays whom.</p>'+
+  (billError?'<p class="err" role="alert">'+esc(billError)+'</p>':"")+
+  '<textarea id="billInput" rows="4" placeholder="Alice 90&#10;Bob 30&#10;Charlie 96" aria-label="Your bill, one person per line">'+esc(billText)+'</textarea>'+
+  '<div class="copybar"><button onclick="splitMyBill()">Split my bill</button></div></section>';
+}
 function render(result,status,error){
+  currentResult=result;
   let notice="";
   if(status==="loading")notice='<div class="notice"><div class="spinner"></div><strong>Finding your split</strong><p>Ada is pulling the latest numbers.</p></div>';
-  if(status==="error")notice='<div class="notice" role="alert"><strong>Showing the demo split</strong><p>'+esc(error)+'</p><button onclick="load()">Retry</button></div>';
+  if(status==="error")notice='<div class="notice" role="alert"><strong>Showing the sample split</strong><p>'+esc(error)+'</p><button onclick="load()">Retry</button></div>';
+  if(status==="demo")notice='<div class="notice"><strong>This is a sample bill</strong><p>Example data so you can see how Ada settles up. Enter your own bill below to try it with your numbers.</p></div>';
+  if(status==="custom")notice='<div class="notice"><strong>Your bill, split</strong><p>Copy the settlement below and paste it into your group chat.</p></div>';
   const body=!result?'<div class="card"><h2>No split found</h2><p>There are no results for this task yet.</p><button onclick="load()">Try again</button></div>':
   '<div class="card"><div class="label">✦ Total bill</div><div class="total">'+money(result.total)+'</div><div class="meta">Split between '+result.people.length+' · '+money(result.perPerson)+' each</div></div>'+
-  '<section><h2>Settle up <span class="count">'+result.settlements.length+' payments</span></h2>'+result.settlements.map(s=>'<div class="row"><span><span class="avatar">'+esc((s.from||"?")[0])+'</span><strong>'+esc(s.from)+'</strong> → <strong>'+esc(s.to)+'</strong></span><span class="amount">'+money(s.amount)+'</span></div>').join("")+'</section>'+
+  '<section><h2>Settle up <span class="count">'+result.settlements.length+' payments</span></h2>'+(result.settlements.length?result.settlements.map(s=>'<div class="row"><span><span class="avatar">'+esc((s.from||"?")[0])+'</span><strong>'+esc(s.from)+'</strong> → <strong>'+esc(s.to)+'</strong></span><span class="amount">'+money(s.amount)+'</span></div>').join(""):'<div class="row"><span>Everyone is already even.</span></div>')+
+  '<div class="copybar"><button id="copyBtn" onclick="copySettlement()">Copy settlement text</button></div></section>'+
   '<section style="margin-top:26px"><h2>Expenses <span class="count">'+result.expenses.length+' items</span></h2>'+result.expenses.map(e=>'<div class="row"><span><strong>'+esc(e.label)+'</strong><br><span class="sub">Paid by '+esc(e.person)+'</span></span><span class="amount">'+money(e.amount)+'</span></div>').join("")+'</section>';
-  document.getElementById("app").innerHTML='<header><div class="mark">A</div><div><p class="eyebrow">Ada Texts</p><h1>Your split, sorted.</h1></div><span class="dot"></span></header>'+notice+body+'<footer><span>Task '+esc(taskId||"demo")+'</span><span>Made with ♥ by Ada</span></footer>';
+  document.getElementById("app").innerHTML='<header><div class="mark">A</div><div><p class="eyebrow">Ada Texts</p><h1>Your split, sorted.</h1></div><span class="dot"></span></header>'+notice+body+tryYourOwn()+'<footer><span>Task '+esc(taskId||"demo")+'</span><span>Made with ♥ by Ada</span></footer>';
 }
 async function load(){
   if(!taskId){render(DEMO_DATA,"demo");return}
