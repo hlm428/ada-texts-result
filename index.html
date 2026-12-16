@@ -49,14 +49,17 @@ async function copySettlement(){
   if(btn)btn.textContent="Copied — paste it in your group chat";
 }
 function parseBill(text){
-  const paid=new Map();
+  const paid=new Map(),expenses=[];
   for(const raw of String(text||"").split(/\n+/)){
     const line=raw.trim();if(!line)continue;
     const m=line.match(/^(.+?)[\s:]+[$£€]?(\d+(?:\.\d{1,2})?)$/);
-    if(!m)throw new Error('Could not read "'+line+'". Use one person per line, like: Alice 90');
-    const name=m[1].trim(),amount=Math.round(parseFloat(m[2])*100);
-    if(!name)throw new Error("Every line needs a name and an amount, like: Alice 90");
+    if(!m)throw new Error('Could not read "'+line+'". Use one expense per line, like: Alice — Dinner — 90');
+    const parts=m[1].replace(/[\s—–|\-:]+$/,"").split(/\s*(?:—|–|\||\s-\s)\s*/).map(x=>x.trim()).filter(Boolean);
+    const name=parts[0]||"",label=parts.length>1?parts.slice(1).join(" — "):"Expense";
+    const amount=Math.round(parseFloat(m[2])*100);
+    if(!name)throw new Error("Every line needs a name and an amount, like: Alice — Dinner — 90");
     paid.set(name,(paid.get(name)||0)+amount);
+    expenses.push({person:name,label,amount:amount/100});
   }
   const people=[...paid.keys()];
   if(people.length<2)throw new Error("Add at least two people, one per line, like: Alice 90");
@@ -73,7 +76,7 @@ function parseBill(text){
     debtors[i].amt-=amt;creditors[j].amt-=amt;
     if(debtors[i].amt<1)i++;if(creditors[j].amt<1)j++;
   }
-  return{total:totalCents/100,perPerson:share/100,people,settlements,expenses:people.map(name=>({person:name,label:name+" paid",amount:paid.get(name)/100}))};
+  return{total:totalCents/100,perPerson:share/100,people,settlements,expenses};
 }
 function splitMyBill(){
   billText=document.getElementById("billInput").value;
@@ -82,9 +85,9 @@ function splitMyBill(){
 }
 function tryYourOwn(){
   return '<section style="margin-top:26px"><h2>Try your own bill</h2>'+
-  '<p class="hint">One person per line: their name and what they paid. Ada works out who pays whom.</p>'+
+  '<p class="hint">One expense per line: name — what it was for — amount. The item name is optional; Ada works out who pays whom.</p>'+
   (billError?'<p class="err" role="alert">'+esc(billError)+'</p>':"")+
-  '<textarea id="billInput" rows="4" placeholder="Alice 90&#10;Bob 30&#10;Charlie 96" aria-label="Your bill, one person per line">'+esc(billText)+'</textarea>'+
+  '<textarea id="billInput" rows="4" placeholder="Alice — Dinner — 90&#10;Bob — Taxi — 30&#10;Charlie — Hotel — 96" aria-label="Your bill, one person per line">'+esc(billText)+'</textarea>'+
   '<div class="copybar"><button onclick="splitMyBill()">Split my bill</button></div></section>';
 }
 function render(result,status,error){
@@ -96,9 +99,9 @@ function render(result,status,error){
   if(status==="custom")notice='<div class="notice"><strong>Your bill, split</strong><p>Copy the settlement below and paste it into your group chat.</p></div>';
   const body=!result?'<div class="card"><h2>No split found</h2><p>There are no results for this task yet.</p><button onclick="load()">Try again</button></div>':
   '<div class="card"><div class="label">✦ Total bill</div><div class="total">'+money(result.total)+'</div><div class="meta">Split between '+result.people.length+' · '+money(result.perPerson)+' each</div></div>'+
-  '<section><h2>Settle up <span class="count">'+result.settlements.length+' payments</span></h2>'+(result.settlements.length?result.settlements.map(s=>'<div class="row"><span><span class="avatar">'+esc((s.from||"?")[0])+'</span><strong>'+esc(s.from)+'</strong> → <strong>'+esc(s.to)+'</strong></span><span class="amount">'+money(s.amount)+'</span></div>').join(""):'<div class="row"><span>Everyone is already even.</span></div>')+
+  '<section><h2>Settle up <span class="count">'+result.settlements.length+(result.settlements.length===1?' payment':' payments')+'</span></h2>'+(result.settlements.length?result.settlements.map(s=>'<div class="row"><span><span class="avatar">'+esc((s.from||"?")[0])+'</span><strong>'+esc(s.from)+'</strong> → <strong>'+esc(s.to)+'</strong></span><span class="amount">'+money(s.amount)+'</span></div>').join(""):'<div class="row"><span>Everyone is already even.</span></div>')+
   '<div class="copybar"><button id="copyBtn" onclick="copySettlement()">Copy settlement text</button></div></section>'+
-  '<section style="margin-top:26px"><h2>Expenses <span class="count">'+result.expenses.length+' items</span></h2>'+result.expenses.map(e=>'<div class="row"><span><strong>'+esc(e.label)+'</strong><br><span class="sub">Paid by '+esc(e.person)+'</span></span><span class="amount">'+money(e.amount)+'</span></div>').join("")+'</section>';
+  '<section style="margin-top:26px"><h2>Expenses <span class="count">'+result.expenses.length+(result.expenses.length===1?' item':' items')+'</span></h2>'+result.expenses.map(e=>'<div class="row"><span><strong>'+esc(e.label)+'</strong><br><span class="sub">Paid by '+esc(e.person)+'</span></span><span class="amount">'+money(e.amount)+'</span></div>').join("")+'</section>';
   document.getElementById("app").innerHTML='<header><div class="mark">A</div><div><p class="eyebrow">Ada Texts</p><h1>Your split, sorted.</h1></div><span class="dot"></span></header>'+notice+body+tryYourOwn()+'<footer><span>Task '+esc(taskId||"demo")+'</span><span>Made with ♥ by Ada</span></footer>';
 }
 async function load(){
